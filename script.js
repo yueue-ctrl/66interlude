@@ -38,50 +38,85 @@ async function run() {
         quantBytes: 2
     });
 
-    // 4. Define the mosaic block size
-    const pixelation = 20;
-    const tempWidth = displayWidth / pixelation;
-    const tempHeight = displayHeight / pixelation;
+    // 4. Define the mosaic block size for analysis (higher value = faster but less accurate)
+    const analysisPixelation = 8; // Smaller value = higher res analysis
+    const tempWidth = displayWidth / analysisPixelation;
+    const tempHeight = displayHeight / analysisPixelation;
 
-    // Create a single offscreen canvas to reuse for performance
+    // Create an offscreen canvas for the segmentation analysis
     const tempCanvas = document.createElement('canvas');
     tempCanvas.width = tempWidth;
     tempCanvas.height = tempHeight;
     const tempCtx = tempCanvas.getContext('2d');
 
+    // Create another offscreen canvas for rendering the dynamic mosaic
+    const mosaicCanvas = document.createElement('canvas');
+    const mosaicCtx = mosaicCanvas.getContext('2d');
+
+    // Constants for mapping person size to pixelation
+    const minPixelation = 10; // When person is close
+    const maxPixelation = 40; // When person is far
+    const minAreaRatio = 0.05; // Smallest expected person area ratio
+    const maxAreaRatio = 0.6;  // Largest expected person area ratio
+
     // 5. Start the animation loop
     async function draw() {
         try {
-            // Draw the current video frame to the small temporary canvas to create a pixelated version
+            // Draw the video to the small analysis canvas
             tempCtx.drawImage(video, 0, 0, tempWidth, tempHeight);
 
-            // Run segmentation on the small, pixelated image for performance
-            const segmentation = await net.segmentPerson(tempCanvas);
+            // Run segmentation on the small image
+            const segmentation = await net.segmentPersonParts(tempCanvas);
             const mask = bodyPix.toMask(segmentation);
 
-            // Draw the pixelated video as the background
+            // --- Dynamic Pixelation Calculation ---
+            let dynamicPixelation = maxPixelation; // Default to max if no person
+            const poses = segmentation.allPoses;
+            if (poses && poses.length > 0) {
+                let minX = tempWidth, minY = tempHeight, maxX = 0, maxY = 0;
+                poses[0].keypoints.forEach(keypoint => {
+                    minX = Math.min(minX, keypoint.position.x);
+                    minY = Math.min(minY, keypoint.position.y);
+                    maxX = Math.max(maxX, keypoint.position.x);
+                    maxY = Math.max(maxY, keypoint.position.y);
+                });
+
+                const boxArea = (maxX - minX) * (maxY - minY);
+                const totalArea = tempWidth * tempHeight;
+                const areaRatio = boxArea / totalArea;
+
+                const clampedRatio = Math.max(minAreaRatio, Math.min(maxAreaRatio, areaRatio));
+                const normalizedRatio = (clampedRatio - minAreaRatio) / (maxAreaRatio - minAreaRatio);
+
+                dynamicPixelation = maxPixelation - (normalizedRatio * (maxPixelation - minPixelation));
+            }
+
+            // --- Background Drawing ---
+            const mosaicWidth = displayWidth / dynamicPixelation;
+            const mosaicHeight = displayHeight / dynamicPixelation;
+            if (mosaicCanvas.width !== mosaicWidth) {
+                mosaicCanvas.width = mosaicWidth;
+                mosaicCanvas.height = mosaicHeight;
+            }
+            mosaicCtx.drawImage(video, 0, 0, mosaicWidth, mosaicHeight);
             ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(tempCanvas, 0, 0, displayWidth, displayHeight);
+            ctx.drawImage(mosaicCanvas, 0, 0, displayWidth, displayHeight);
 
-            // Set smoothing for drawing the person. This will make the person's video look normal.
+            // --- Person Drawing ---
             ctx.imageSmoothingEnabled = true;
-
-            // Loop through the mask data and draw the person from the original video
             for (let y = 0; y < tempHeight; y++) {
                 for (let x = 0; x < tempWidth; x++) {
                     const index = x + y * tempWidth;
-                    // If the mask data for this pixel is not 0, it's part of the person
                     if (mask.data[index]) {
                         const sourceWidth = video.videoWidth / tempWidth;
                         const sourceHeight = video.videoHeight / tempHeight;
                         const sourceX = x * sourceWidth;
                         const sourceY = y * sourceHeight;
 
-                        const destX = x * pixelation;
-                        const destY = y * pixelation;
+                        const destX = x * analysisPixelation;
+                        const destY = y * analysisPixelation;
 
-                        // Draw the corresponding part of the original video on top of the pixelated background
-                        ctx.drawImage(video, sourceX, sourceY, sourceWidth, sourceHeight, destX, destY, pixelation, pixelation);
+                        ctx.drawImage(video, sourceX, sourceY, sourceWidth, sourceHeight, destX, destY, analysisPixelation, analysisPixelation);
                     }
                 }
             }
