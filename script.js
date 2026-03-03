@@ -52,30 +52,36 @@ async function run() {
     // 5. Start the animation loop
     async function draw() {
         try {
-            // Draw the current video frame to the small temporary canvas
+            // Draw the current video frame to the small temporary canvas to create a pixelated version
             tempCtx.drawImage(video, 0, 0, tempWidth, tempHeight);
 
-            // Run segmentation on the small, pixelated image
+            // Run segmentation on the small, pixelated image for performance
             const segmentation = await net.segmentPerson(tempCanvas);
             const mask = bodyPix.toMask(segmentation);
 
-            // Clear the main canvas with the pink background
-            ctx.fillStyle = 'pink';
-            ctx.fillRect(0, 0, displayWidth, displayHeight);
-
-            // Set the fill style for the green silhouette
-            ctx.fillStyle = 'green';
-            // Turn off image smoothing to get sharp, blocky pixels
+            // Draw the pixelated video as the background
             ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(tempCanvas, 0, 0, displayWidth, displayHeight);
 
-            // Loop through the mask data and draw the mosaic
+            // Set smoothing for drawing the person. This will make the person's video look normal.
+            ctx.imageSmoothingEnabled = true;
+
+            // Loop through the mask data and draw the person from the original video
             for (let y = 0; y < tempHeight; y++) {
                 for (let x = 0; x < tempWidth; x++) {
                     const index = x + y * tempWidth;
                     // If the mask data for this pixel is not 0, it's part of the person
                     if (mask.data[index]) {
-                        // Draw a rectangle for this block of the mosaic
-                        ctx.fillRect(x * pixelation, y * pixelation, pixelation, pixelation);
+                        const sourceWidth = video.videoWidth / tempWidth;
+                        const sourceHeight = video.videoHeight / tempHeight;
+                        const sourceX = x * sourceWidth;
+                        const sourceY = y * sourceHeight;
+
+                        const destX = x * pixelation;
+                        const destY = y * pixelation;
+
+                        // Draw the corresponding part of the original video on top of the pixelated background
+                        ctx.drawImage(video, sourceX, sourceY, sourceWidth, sourceHeight, destX, destY, pixelation, pixelation);
                     }
                 }
             }
