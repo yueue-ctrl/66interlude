@@ -1,0 +1,27 @@
+body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    margin: 0;
+    background-color: #f0f0f0;
+}
+
+.main-screen {
+    position: relative;
+    width: 40vh; /* 1:2 ratio with height */
+    height: 80vh;
+    background-color: pink;
+}
+
+#video {
+    /* Hide the video element, but keep it in the layout so it can play */
+    position: absolute;
+    top: -9999px;
+    left: -9999px;
+}
+
+#canvas {
+    width: 100%;
+    height: 100%;
+}
